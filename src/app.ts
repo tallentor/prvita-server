@@ -16,16 +16,10 @@ import { clinicalNotesRouter } from './routes/clinical-notes.js';
 import { outcomeMeasuresRouter } from './routes/outcome-measures.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { consultantDashboardRouter } from './routes/consultant-dashboard.js';
+import { logServerError } from './lib/server-error.js';
 
 const app = express();
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
-
-function redactDiagnostic(value: string): string {
-  return value
-    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, '[REDACTED CONNECTION STRING]')
-    .replace(/\b(cookie|set-cookie)\s*([=:])\s*[^\r\n]*/gi, '$1$2[REDACTED]')
-    .replace(/\b(password|cookie|set-cookie|session(?:[_ -]?token)?|csrf(?:[_ -]?token)?)\s*([=:])\s*[^\s,;]+/gi, '$1$2[REDACTED]');
-}
 
 app.disable('x-powered-by');
 app.use(cors({ origin: env.clientOrigin, credentials: true }));
@@ -63,20 +57,7 @@ app.use((_request, response) => {
 });
 
 app.use((error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
-  if (env.nodeEnv === 'development') {
-    const diagnostic = error instanceof Error ? error : new Error('Unknown error');
-    const maybePrismaCode = typeof error === 'object' && error !== null && 'code' in error
-      ? (error as { code?: unknown }).code
-      : undefined;
-    console.error('Request failed', {
-      name: redactDiagnostic(diagnostic.name),
-      message: redactDiagnostic(diagnostic.message),
-      stack: diagnostic.stack ? redactDiagnostic(diagnostic.stack) : undefined,
-      prismaCode: typeof maybePrismaCode === 'string' ? redactDiagnostic(maybePrismaCode) : undefined,
-    });
-  } else {
-    console.error('Request failed');
-  }
+  logServerError('request.failed', error);
   if (response.headersSent) return;
   response.status(500).json({ error: 'An unexpected error occurred' });
 });
