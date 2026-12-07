@@ -32,19 +32,28 @@ console.info('[startup] Prisma client datasource', {
 
 export const prisma = new PrismaClient();
 
+// These fields are used only for startup diagnostics and are Prisma internals,
+// so describe their narrow runtime shape locally instead of relying on them
+// being present in Prisma's public TypeScript declarations.
+const prismaInternals = prisma as unknown as {
+  _engine?: { constructor?: { name?: string } };
+  _engineConfig: { adapter?: unknown; overrideDatasources?: { db?: { url?: string } } };
+};
+const prismaVersion = Prisma.prismaVersion as typeof Prisma.prismaVersion & { engine?: string };
+
 export function isInspectedPrismaInstance(candidate: unknown): boolean {
   return candidate === prisma;
 }
 
 function runtimeEngineClass(client: PrismaClient): string {
-  return client._engine?.constructor?.name ?? 'unknown';
+  return (client as unknown as typeof prismaInternals)._engine?.constructor?.name ?? 'unknown';
 }
 
 console.info('[startup] Prisma runtime identity', {
   clientEntry: import.meta.resolve('@prisma/client'),
   clientVersion: Prisma.prismaVersion.client,
-  engineVersion: Prisma.prismaVersion.engine,
+  engineVersion: prismaVersion.engine,
   engineClass: runtimeEngineClass(prisma),
-  adapterConfigured: Boolean(prisma._engineConfig.adapter),
-  datasourceOverrideConfigured: Boolean(prisma._engineConfig.overrideDatasources?.db?.url),
+  adapterConfigured: Boolean(prismaInternals._engineConfig.adapter),
+  datasourceOverrideConfigured: Boolean(prismaInternals._engineConfig.overrideDatasources?.db?.url),
 });
