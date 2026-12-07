@@ -1,0 +1,739 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider          = "mysql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+// These are the only application roles. Physiotherapist privileges are
+// enforced by the application; there is deliberately no separate ADMIN role.
+enum UserRole {
+  PHYSIOTHERAPIST
+  CONSULTANT
+  PATIENT
+}
+
+enum AccountStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum AssignmentStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum ClinicalRecordStatus {
+  DRAFT
+  FINALIZED
+  ARCHIVED
+}
+
+enum PatientPublicationStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ExercisePlanStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+  PUBLISHED
+  ARCHIVED
+}
+
+enum NotificationType {
+  GENERAL
+  EXERCISE_PLAN_PUBLISHED
+  CLINICAL_UPDATE
+  ASSIGNMENT_CHANGED
+  ACCOUNT_UPDATE
+}
+
+model User {
+  id                String        @id @default(uuid()) @db.Char(36)
+  email             String        @unique @db.VarChar(191)
+  passwordHash      String?       @db.VarChar(255)
+  role              UserRole
+  status            AccountStatus @default(INVITED)
+  displayName       String        @db.VarChar(160)
+  phone             String?       @db.VarChar(32)
+  emailVerifiedAt   DateTime?     @db.DateTime(3)
+  passwordChangedAt DateTime?     @db.DateTime(3)
+  lastLoginAt       DateTime?     @db.DateTime(3)
+  failedLoginCount  Int           @default(0) @db.UnsignedInt
+  lockedUntil       DateTime?     @db.DateTime(3)
+  createdAt         DateTime      @default(now()) @db.DateTime(3)
+  updatedAt         DateTime      @updatedAt @db.DateTime(3)
+  deactivatedAt     DateTime?     @db.DateTime(3)
+
+  patientProfile                 PatientProfile?
+  consultantProfile              ConsultantProfile?
+  sessions                       AuthSession[]
+  passwordResetTokens            PasswordResetToken[]
+  patientInvitations             PatientInvitation[]
+  emailVerificationTokens         EmailVerificationToken[]
+  assignmentsAsPatient           ConsultantPatientAssignment[] @relation("AssignmentPatient")
+  assignmentsAsConsultant        ConsultantPatientAssignment[] @relation("AssignmentConsultant")
+  assignmentsCreated             ConsultantPatientAssignment[] @relation("AssignmentCreator")
+  assessmentsForPatient          ClinicalAssessment[]          @relation("AssessmentPatient")
+  assessmentsAuthored            ClinicalAssessment[]          @relation("AssessmentAuthor")
+  assessmentsPublished           ClinicalAssessment[]          @relation("AssessmentPublisher")
+  assessmentSharesReceived       AssessmentShare[]             @relation("AssessmentShareConsultant")
+  assessmentSharesForPatient     AssessmentShare[]             @relation("AssessmentSharePatient")
+  assessmentSharesGranted        AssessmentShare[]             @relation("AssessmentShareGrantor")
+  assessmentSharesRevoked        AssessmentShare[]             @relation("AssessmentShareRevoker")
+  progressReportsForPatient      ProgressReport[]              @relation("ProgressReportPatient")
+  progressReportsAuthored        ProgressReport[]              @relation("ProgressReportAuthor")
+  progressReportsPublished       ProgressReport[]              @relation("ProgressReportPublisher")
+  reportSharesReceived           ProgressReportShare[]         @relation("ReportShareConsultant")
+  reportSharesForPatient         ProgressReportShare[]         @relation("ReportSharePatient")
+  reportSharesGranted            ProgressReportShare[]         @relation("ReportShareGrantor")
+  reportSharesRevoked            ProgressReportShare[]         @relation("ReportShareRevoker")
+  progressUpdatesForPatient      ProgressUpdate[]              @relation("ProgressUpdatePatient")
+  progressUpdatesAuthored        ProgressUpdate[]              @relation("ProgressUpdateAuthor")
+  progressUpdatesPublished       ProgressUpdate[]              @relation("ProgressUpdatePublisher")
+  progressUpdateSharesReceived   ProgressUpdateShare[]         @relation("ProgressUpdateShareConsultant")
+  progressUpdateSharesForPatient ProgressUpdateShare[]         @relation("ProgressUpdateSharePatient")
+  progressUpdateSharesGranted    ProgressUpdateShare[]         @relation("ProgressUpdateShareGrantor")
+  progressUpdateSharesRevoked    ProgressUpdateShare[]         @relation("ProgressUpdateShareRevoker")
+  notesForPatient                ClinicalNote[]                @relation("ClinicalNotePatient")
+  notesAuthored                  ClinicalNote[]                @relation("ClinicalNoteAuthor")
+  notesPublished                 ClinicalNote[]                @relation("ClinicalNotePublisher")
+  noteSharesReceived             ClinicalNoteShare[]           @relation("NoteShareConsultant")
+  noteSharesForPatient           ClinicalNoteShare[]           @relation("NoteSharePatient")
+  noteSharesGranted              ClinicalNoteShare[]           @relation("NoteShareGrantor")
+  noteSharesRevoked              ClinicalNoteShare[]           @relation("NoteShareRevoker")
+  outcomeMeasuresForPatient      OutcomeMeasure[]              @relation("OutcomeMeasurePatient")
+  outcomeMeasuresAuthored        OutcomeMeasure[]              @relation("OutcomeMeasureAuthor")
+  outcomeMeasuresPublished       OutcomeMeasure[]              @relation("OutcomeMeasurePublisher")
+  outcomeSharesReceived          OutcomeMeasureShare[]         @relation("OutcomeShareConsultant")
+  outcomeSharesForPatient        OutcomeMeasureShare[]         @relation("OutcomeSharePatient")
+  outcomeSharesGranted           OutcomeMeasureShare[]         @relation("OutcomeShareGrantor")
+  outcomeSharesRevoked           OutcomeMeasureShare[]         @relation("OutcomeShareRevoker")
+  notificationsAboutPatient      Notification[]                 @relation("NotificationPatient")
+  exercisePlansForPatient        ExercisePlan[]                @relation("ExercisePlanPatient")
+  exercisePlansAuthored          ExercisePlan[]                @relation("ExercisePlanAuthor")
+  exercisePlansPublished         ExercisePlan[]                @relation("ExercisePlanPublisher")
+  exerciseCheckIns               ExerciseCheckIn[]             @relation("ExerciseCheckInPatient")
+  attachmentsForPatient          PrivateAttachment[]           @relation("AttachmentPatient")
+  attachmentsUploaded            PrivateAttachment[]           @relation("AttachmentUploader")
+  notifications                  Notification[]
+  auditEventsAsActor             AuditLog[]                    @relation("AuditActor")
+  auditEventsForPatient          AuditLog[]                    @relation("AuditPatient")
+
+  @@index([role, status])
+  @@index([status, deactivatedAt])
+  @@map("users")
+}
+
+model PatientProfile {
+  userId                String    @id @db.Char(36)
+  dateOfBirth           DateTime? @db.Date
+  preferredName         String?   @db.VarChar(120)
+  gender                String?   @db.VarChar(80)
+  addressLine1          String?   @db.VarChar(191)
+  addressLine2          String?   @db.VarChar(191)
+  city                  String?   @db.VarChar(120)
+  emergencyContactName  String?   @db.VarChar(160)
+  emergencyContactPhone String?   @db.VarChar(32)
+  createdAt             DateTime  @default(now()) @db.DateTime(3)
+  updatedAt             DateTime  @updatedAt @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@map("patient_profiles")
+}
+
+model ConsultantProfile {
+  userId             String   @id @db.Char(36)
+  professionalTitle  String?  @db.VarChar(120)
+  specialty          String?  @db.VarChar(160)
+  registrationNumber String?  @unique @db.VarChar(100)
+  organization       String?  @db.VarChar(191)
+  workPhone          String?  @db.VarChar(32)
+  createdAt          DateTime @default(now()) @db.DateTime(3)
+  updatedAt          DateTime @updatedAt @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@map("consultant_profiles")
+}
+
+model AuthSession {
+  id         String    @id @default(uuid()) @db.Char(36)
+  userId     String    @db.Char(36)
+  tokenHash  String    @unique @db.Char(64)
+  expiresAt  DateTime  @db.DateTime(3)
+  lastSeenAt DateTime? @db.DateTime(3)
+  revokedAt  DateTime? @db.DateTime(3)
+  ipAddress  String?   @db.VarChar(45)
+  userAgent  String?   @db.VarChar(512)
+  createdAt  DateTime  @default(now()) @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId, revokedAt, expiresAt])
+  @@map("auth_sessions")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Char(36)
+  userId    String    @db.Char(36)
+  tokenHash String    @unique @db.Char(64)
+  expiresAt DateTime  @db.DateTime(3)
+  usedAt    DateTime? @db.DateTime(3)
+  createdAt DateTime  @default(now()) @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId, expiresAt, usedAt])
+  @@map("password_reset_tokens")
+}
+
+model PatientInvitation {
+  id        String    @id @default(uuid()) @db.Char(36)
+  userId    String    @db.Char(36)
+  tokenHash String    @unique @db.Char(64)
+  expiresAt DateTime  @db.DateTime(3)
+  usedAt    DateTime? @db.DateTime(3)
+  revokedAt DateTime? @db.DateTime(3)
+  createdAt DateTime  @default(now()) @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId, revokedAt, usedAt, expiresAt])
+  @@map("patient_invitations")
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(uuid()) @db.Char(36)
+  userId    String    @db.Char(36)
+  tokenHash String    @unique @db.Char(64)
+  expiresAt DateTime  @db.DateTime(3)
+  usedAt    DateTime? @db.DateTime(3)
+  createdAt DateTime  @default(now()) @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId, expiresAt, usedAt])
+  @@map("email_verification_tokens")
+}
+
+// One row represents the consultant/patient relationship for its lifetime.
+// Revocation followed by reassignment reactivates this row; assignment and
+// revocation/reactivation events must also be appended to AuditLog so each
+// cycle remains historically traceable.
+model ConsultantPatientAssignment {
+  id           String           @id @default(uuid()) @db.Char(36)
+  consultantId String           @db.Char(36)
+  patientId    String           @db.Char(36)
+  assignedById String           @db.Char(36)
+  status       AssignmentStatus @default(ACTIVE)
+  assignedAt   DateTime         @default(now()) @db.DateTime(3)
+  revokedAt    DateTime?        @db.DateTime(3)
+  notes        String?          @db.Text
+  createdAt    DateTime         @default(now()) @db.DateTime(3)
+  updatedAt    DateTime         @updatedAt @db.DateTime(3)
+
+  consultant User @relation("AssignmentConsultant", fields: [consultantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  patient    User @relation("AssignmentPatient", fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  assignedBy User @relation("AssignmentCreator", fields: [assignedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([consultantId, patientId])
+  @@unique([id, patientId])
+  @@index([patientId, status])
+  @@index([consultantId, status])
+  @@map("consultant_patient_assignments")
+}
+
+model ClinicalAssessment {
+  id                       String                   @id @default(uuid()) @db.Char(36)
+  patientId                String                   @db.Char(36)
+  authorId                 String                   @db.Char(36)
+  publishedById            String?                  @db.Char(36)
+  title                    String                   @db.VarChar(191)
+  assessmentDate           DateTime                 @db.DateTime(3)
+  status                   ClinicalRecordStatus     @default(DRAFT)
+  subjective               String?                  @db.LongText
+  objective                String?                  @db.LongText
+  clinicalImpression       String?                  @db.LongText
+  goals                    String?                  @db.LongText
+  treatmentPlan            String?                  @db.LongText
+  painScore                Int?                     @db.UnsignedTinyInt
+  patientPublicationStatus PatientPublicationStatus @default(DRAFT)
+  publishedAt              DateTime?                @db.DateTime(3)
+  createdAt                DateTime                 @default(now()) @db.DateTime(3)
+  updatedAt                DateTime                 @updatedAt @db.DateTime(3)
+  archivedAt               DateTime?                @db.DateTime(3)
+
+  patient     User                           @relation("AssessmentPatient", fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  author      User                           @relation("AssessmentAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  publishedBy User?                          @relation("AssessmentPublisher", fields: [publishedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  shares      AssessmentShare[]
+  attachments ClinicalAssessmentAttachment[]
+
+  @@unique([id, patientId])
+  @@index([patientId, status, assessmentDate])
+  @@index([patientId, patientPublicationStatus, publishedAt])
+  @@index([authorId, assessmentDate])
+  @@map("clinical_assessments")
+}
+
+model AssessmentShare {
+  id           String    @id @default(uuid()) @db.Char(36)
+  assessmentId String    @db.Char(36)
+  patientId    String    @db.Char(36)
+  consultantId String    @db.Char(36)
+  grantedById  String    @db.Char(36)
+  revokedById  String?   @db.Char(36)
+  sharedAt     DateTime  @default(now()) @db.DateTime(3)
+  revokedAt    DateTime? @db.DateTime(3)
+  expiresAt    DateTime? @db.DateTime(3)
+
+  assessment ClinicalAssessment @relation(fields: [assessmentId, patientId], references: [id, patientId], onDelete: Restrict, onUpdate: Cascade)
+  patient    User               @relation("AssessmentSharePatient", fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  consultant User               @relation("AssessmentShareConsultant", fields: [consultantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  grantedBy  User               @relation("AssessmentShareGrantor", fields: [grantedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  revokedBy  User?              @relation("AssessmentShareRevoker", fields: [revokedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([assessmentId, consultantId])
+  @@index([consultantId, revokedAt, expiresAt])
+  @@index([patientId, assessmentId])
+  @@map("assessment_shares")
+}
+
+model ProgressReport {
+  id                       String                   @id @default(uuid()) @db.Char(36)
+  patientId                String                   @db.Char(36)
+  authorId                 String                   @db.Char(36)
+  publishedById            String?                  @db.Char(36)
+  title                    String                   @db.VarChar(191)
+  summary                  String?                  @db.LongText
+  reportingPeriodStart     DateTime?                @db.Date
+  reportingPeriodEnd       DateTime?                @db.Date
+  status                   ClinicalRecordStatus     @default(DRAFT)
+  patientPublicationStatus PatientPublicationStatus @default(DRAFT)
+  publishedAt              DateTime?                @db.DateTime(3)
+  createdAt                DateTime                 @default(now()) @db.DateTime(3)
+  updatedAt                DateTime                 @updatedAt @db.DateTime(3)
+  archivedAt               DateTime?                @db.DateTime(3)
+
+  patient     User                       @relation("ProgressReportPatient", fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  author      User                       @relation("ProgressReportAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  publishedBy User?                      @relation("ProgressReportPublisher", fields: [publishedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  shares      ProgressReportShare[]
+  attachments ProgressReportAttachment[]
+
+  @@unique([id, patientId])
+  @@index([patientId, status, createdAt])
+  @@index([patientId, patientPublicationStatus, publishedAt])
+  @@index([authorId, createdAt])
+  @@map("progress_reports")
+}
+
+model ProgressReportShare {
+  id               String    @id @default(uuid()) @db.Char(36)
+  progressReportId String    @db.Char(36)
+  patientId        String    @db.Char(36)
+  consultantId     String    @db.Char(36)
+  grantedById      String    @db.Char(36)
+  revokedById      String?   @db.Char(36)
+  sharedAt         DateTime  @default(now()) @db.DateTime(3)
+  revokedAt        DateTime? @db.DateTime(3)
+  expiresAt        DateTime? @db.DateTime(3)
+
+  progressReport ProgressReport @relation(fields: [progressReportId, patientId], references: [id, patientId], onDelete: Restrict, onUpdate: Cascade)
+  patient        User           @relation("ReportSharePatient", fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  consultant     User           @relation("ReportShareConsultant", fields: [consultantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  grantedBy      User           @relation("ReportShareGrantor", fields: [grantedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  revokedBy      User?          @relation("ReportShareRevoker", fields: [revokedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([progressReportId, consultantId])
+  @@index([consultantId, revokedAt, expiresAt])
+  @@index([patientId, progressReportId])
+  @@map("progress_report_shares")
+}
+
+model ProgressUpdate {
+  id                       String                   @id @default(uuid()) @db.Char(36)
+  patientId                String                   @db.Char(36)
+  authorId                 String                   @db.Char(36)
+  publishedById            String?                  @db.Char(36)
+  title                    String?                  @db.VarChar(191)
+  updateType               String                   @db.VarChar(80)
+  content                  String                   @db.LongText
+  painScore                Int?                     @db.UnsignedTinyInt
+  functionalScore          Decimal?                 @db.Decimal(8, 2)
+  status                   ClinicalRecordStatus     @default(DRAFT)
+  patientPublicationStatus PatientPublicationStatus @default(DRAFT)
+  publishedAt              DateTime?                @db.DateTime(3)
+  occurredAt               DateTime                 @db.DateTime(3)
+  createdAt                DateTime                 @default(now()) @db.DateTime(3)
+  updatedAt                DateTime                 @updatedAt @db.DateTime(3)
+  archivedAt               DateTime?                @db.DateTime(3)
+
+  patient     User                       @relation("ProgressUpdatePatient", fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  author      User                       @relation("ProgressUpdateAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  publishedBy User?                      @relation("ProgressUpdatePublisher", fields: [publishedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  shares      ProgressUpdateShare[]
+  attachments ProgressUpdateAttachment[]
+
+  @@unique([id, patientId])
+  @@index([patientId, status, occurredAt])
+  @@index([patientId, patientPublicationStatus, publishedAt])
+  @@index([authorId, occurredAt])
+  @@index([publishedById, publishedAt])
+  @@map("progress_updates")
+}
+
+model ProgressUpdateShare {
+  id               String    @id @default(uuid()) @db.Char(36)
+  progressUpdateId String    @db.Char(36)
+  patientId        String    @db.Char(36)
+  consultantId     String    @db.Char(36)
+  grantedById      String    @db.Char(36)
+  revokedById      String?   @db.Char(36)
+  sharedAt         DateTime  @default(now()) @db.DateTime(3)
+  revokedAt        DateTime? @db.DateTime(3)
+  expiresAt        DateTime? @db.DateTime(3)
+
+  progressUpdate ProgressUpdate @relation(fields: [progressUpdateId, patientId], references: [id, patientId], onDelete: Restrict, onUpdate: Cascade)
+  patient        User           @relation("ProgressUpdateSharePatient", fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  consultant     User           @relation("ProgressUpdateShareConsultant", fields: [consultantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  grantedBy      User           @relation("ProgressUpdateShareGrantor", fields: [grantedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  revokedBy      User?          @relation("ProgressUpdateShareRevoker", fields: [revokedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([progressUpdateId, consultantId])
+  @@index([consultantId, revokedAt, expiresAt])
+  @@index([patientId, progressUpdateId])
+  @@map("progress_update_shares")
+}
+
+model ClinicalNote {
+  id            String                   @id @default(uuid()) @db.Char(36)
+  patientId     String                   @db.Char(36)
+  authorId      String                   @db.Char(36)
+  sessionDate   DateTime                 @default(now()) @db.DateTime(3)
+  publishedById String?                  @db.Char(36)
+  title         String?                  @db.VarChar(191)
+  body          String                   @db.LongText
+  category      String?                  @db.VarChar(80)
+  status        PatientPublicationStatus @default(DRAFT)
+  publishedAt   DateTime?                @db.DateTime(3)
+  createdAt     DateTime                 @default(now()) @db.DateTime(3)
+  updatedAt     DateTime                 @updatedAt @db.DateTime(3)
+  archivedAt    DateTime?                @db.DateTime(3)
+
+  patient     User                     @relation("ClinicalNotePatient", fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  author      User                     @relation("ClinicalNoteAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  publishedBy User?                    @relation("ClinicalNotePublisher", fields: [publishedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  shares      ClinicalNoteShare[]
+  attachments ClinicalNoteAttachment[]
+
+  @@unique([id, patientId])
+  @@index([patientId, status, publishedAt])
+  @@index([authorId, createdAt])
+  @@map("clinical_notes")
+}
+
+model ClinicalNoteShare {
+  id             String    @id @default(uuid()) @db.Char(36)
+  clinicalNoteId String    @db.Char(36)
+  patientId      String    @db.Char(36)
+  consultantId   String    @db.Char(36)
+  grantedById    String    @db.Char(36)
+  revokedById    String?   @db.Char(36)
+  sharedAt       DateTime  @default(now()) @db.DateTime(3)
+  revokedAt      DateTime? @db.DateTime(3)
+  expiresAt      DateTime? @db.DateTime(3)
+
+  clinicalNote ClinicalNote @relation(fields: [clinicalNoteId, patientId], references: [id, patientId], onDelete: Restrict, onUpdate: Cascade)
+  patient      User         @relation("NoteSharePatient", fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  consultant   User         @relation("NoteShareConsultant", fields: [consultantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  grantedBy    User         @relation("NoteShareGrantor", fields: [grantedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  revokedBy    User?        @relation("NoteShareRevoker", fields: [revokedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([clinicalNoteId, consultantId])
+  @@index([consultantId, revokedAt, expiresAt])
+  @@index([patientId, clinicalNoteId])
+  @@map("clinical_note_shares")
+}
+
+model OutcomeMeasure {
+  id                String                   @id @default(uuid()) @db.Char(36)
+  patientId         String                   @db.Char(36)
+  authorId          String                   @db.Char(36)
+  publishedById     String?                  @db.Char(36)
+  instrument        String                   @db.VarChar(160)
+  instrumentVersion String?                  @db.VarChar(80)
+  score             Decimal                  @db.Decimal(10, 3)
+  maximumScore      Decimal?                 @db.Decimal(10, 3)
+  scoreUnit         String?                  @db.VarChar(80)
+  scoreDetails      Json?
+  notes             String?                  @db.Text
+  measuredAt        DateTime                 @db.DateTime(3)
+  patientVisibility PatientPublicationStatus @default(DRAFT)
+  publishedAt       DateTime?                @db.DateTime(3)
+  createdAt         DateTime                 @default(now()) @db.DateTime(3)
+  updatedAt         DateTime                 @updatedAt @db.DateTime(3)
+
+  patient     User                       @relation("OutcomeMeasurePatient", fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  author      User                       @relation("OutcomeMeasureAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  publishedBy User?                      @relation("OutcomeMeasurePublisher", fields: [publishedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  shares      OutcomeMeasureShare[]
+  attachments OutcomeMeasureAttachment[]
+
+  @@unique([id, patientId])
+  @@index([patientId, instrument, measuredAt])
+  @@index([patientId, patientVisibility, publishedAt])
+  @@map("outcome_measures")
+}
+
+model OutcomeMeasureShare {
+  id               String    @id @default(uuid()) @db.Char(36)
+  outcomeMeasureId String    @db.Char(36)
+  patientId        String    @db.Char(36)
+  consultantId     String    @db.Char(36)
+  grantedById      String    @db.Char(36)
+  revokedById      String?   @db.Char(36)
+  sharedAt         DateTime  @default(now()) @db.DateTime(3)
+  revokedAt        DateTime? @db.DateTime(3)
+  expiresAt        DateTime? @db.DateTime(3)
+
+  outcomeMeasure OutcomeMeasure @relation(fields: [outcomeMeasureId, patientId], references: [id, patientId], onDelete: Restrict, onUpdate: Cascade)
+  patient        User           @relation("OutcomeSharePatient", fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  consultant     User           @relation("OutcomeShareConsultant", fields: [consultantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  grantedBy      User           @relation("OutcomeShareGrantor", fields: [grantedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  revokedBy      User?          @relation("OutcomeShareRevoker", fields: [revokedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([outcomeMeasureId, consultantId])
+  @@index([consultantId, revokedAt, expiresAt])
+  @@index([patientId, outcomeMeasureId])
+  @@map("outcome_measure_shares")
+}
+
+model ExercisePlan {
+  id            String             @id @default(uuid()) @db.Char(36)
+  patientId     String             @db.Char(36)
+  authorId      String             @db.Char(36)
+  publishedById String?            @db.Char(36)
+  title         String             @db.VarChar(191)
+  description   String?            @db.LongText
+  instructions  String?            @db.LongText
+  status        ExercisePlanStatus @default(DRAFT)
+  startsOn      DateTime?          @db.Date
+  endsOn        DateTime?          @db.Date
+  publishedAt   DateTime?          @db.DateTime(3)
+  createdAt     DateTime           @default(now()) @db.DateTime(3)
+  updatedAt     DateTime           @updatedAt @db.DateTime(3)
+  archivedAt    DateTime?          @db.DateTime(3)
+
+  patient     User       @relation("ExercisePlanPatient", fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  author      User       @relation("ExercisePlanAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  publishedBy User?      @relation("ExercisePlanPublisher", fields: [publishedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  exercises   Exercise[]
+
+  @@unique([id, patientId])
+  @@index([patientId, status, publishedAt])
+  @@index([authorId, createdAt])
+  @@map("exercise_plans")
+}
+
+model Exercise {
+  id                   String   @id @default(uuid()) @db.Char(36)
+  planId               String   @db.Char(36)
+  patientId            String   @db.Char(36)
+  name                 String   @db.VarChar(191)
+  instructions         String   @db.LongText
+  description          String?  @db.LongText
+  sets                 Int?     @db.UnsignedSmallInt
+  repetitions          String?  @db.VarChar(80)
+  durationSeconds      Int?     @db.UnsignedInt
+  holdSeconds          Int?     @db.UnsignedInt
+  restSeconds          Int?     @db.UnsignedInt
+  frequencyDescription String   @db.VarChar(191)
+  frequencyPerWeek     Int?     @db.UnsignedTinyInt
+  precautions          String?  @db.Text
+  position             Int      @default(0) @db.UnsignedSmallInt
+  createdAt            DateTime @default(now()) @db.DateTime(3)
+  updatedAt            DateTime @updatedAt @db.DateTime(3)
+
+  plan     ExercisePlan      @relation(fields: [planId, patientId], references: [id, patientId], onDelete: Restrict, onUpdate: Cascade)
+  checkIns ExerciseCheckIn[]
+
+  @@unique([id, planId, patientId])
+  @@unique([planId, position])
+  @@index([patientId, planId])
+  @@map("exercises")
+}
+
+model ExerciseCheckIn {
+  id                   String   @id @default(uuid()) @db.Char(36)
+  patientId            String   @db.Char(36)
+  planId               String   @db.Char(36)
+  exerciseId           String   @db.Char(36)
+  completedAt          DateTime @default(now()) @db.DateTime(3)
+  completedSets        Int?     @db.UnsignedSmallInt
+  completedRepetitions Int?     @db.UnsignedSmallInt
+  painScore            Int?     @db.UnsignedTinyInt
+  patientComment       String?  @db.Text
+  createdAt            DateTime @default(now()) @db.DateTime(3)
+
+  patient  User     @relation("ExerciseCheckInPatient", fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  exercise Exercise @relation(fields: [exerciseId, planId, patientId], references: [id, planId, patientId], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([patientId, completedAt])
+  @@index([exerciseId, completedAt])
+  @@map("exercise_check_ins")
+}
+
+model PrivateAttachment {
+  id               String    @id @default(uuid()) @db.Char(36)
+  patientId        String    @db.Char(36)
+  uploadedById     String    @db.Char(36)
+  storageKey       String    @unique @db.VarChar(512)
+  originalFilename String    @db.VarChar(255)
+  mimeType         String    @db.VarChar(127)
+  sizeBytes        BigInt    @db.UnsignedBigInt
+  checksumSha256   String?   @db.Char(64)
+  createdAt        DateTime  @default(now()) @db.DateTime(3)
+  deletedAt        DateTime? @db.DateTime(3)
+
+  patient         User                           @relation("AttachmentPatient", fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  uploadedBy      User                           @relation("AttachmentUploader", fields: [uploadedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  assessments     ClinicalAssessmentAttachment[]
+  progressReports ProgressReportAttachment[]
+  progressUpdates ProgressUpdateAttachment[]
+  clinicalNotes   ClinicalNoteAttachment[]
+  outcomeMeasures OutcomeMeasureAttachment[]
+
+  @@unique([id, patientId])
+  @@index([patientId, createdAt])
+  @@index([uploadedById, createdAt])
+  @@map("private_attachments")
+}
+
+model ClinicalAssessmentAttachment {
+  assessmentId String   @db.Char(36)
+  attachmentId String   @db.Char(36)
+  patientId    String   @db.Char(36)
+  createdAt    DateTime @default(now()) @db.DateTime(3)
+
+  assessment ClinicalAssessment @relation(fields: [assessmentId, patientId], references: [id, patientId], onDelete: Restrict, onUpdate: Cascade)
+  attachment PrivateAttachment  @relation(fields: [attachmentId, patientId], references: [id, patientId], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([assessmentId, attachmentId])
+  @@index([patientId, attachmentId])
+  @@map("clinical_assessment_attachments")
+}
+
+model ProgressReportAttachment {
+  progressReportId String   @db.Char(36)
+  attachmentId     String   @db.Char(36)
+  patientId        String   @db.Char(36)
+  createdAt        DateTime @default(now()) @db.DateTime(3)
+
+  progressReport ProgressReport    @relation(fields: [progressReportId, patientId], references: [id, patientId], onDelete: Restrict, onUpdate: Cascade)
+  attachment     PrivateAttachment @relation(fields: [attachmentId, patientId], references: [id, patientId], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([progressReportId, attachmentId])
+  @@index([patientId, attachmentId])
+  @@map("progress_report_attachments")
+}
+
+model ProgressUpdateAttachment {
+  progressUpdateId String   @db.Char(36)
+  attachmentId     String   @db.Char(36)
+  patientId        String   @db.Char(36)
+  createdAt        DateTime @default(now()) @db.DateTime(3)
+
+  progressUpdate ProgressUpdate    @relation(fields: [progressUpdateId, patientId], references: [id, patientId], onDelete: Restrict, onUpdate: Cascade)
+  attachment     PrivateAttachment @relation(fields: [attachmentId, patientId], references: [id, patientId], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([progressUpdateId, attachmentId])
+  @@index([patientId, attachmentId])
+  @@map("progress_update_attachments")
+}
+
+model ClinicalNoteAttachment {
+  clinicalNoteId String   @db.Char(36)
+  attachmentId   String   @db.Char(36)
+  patientId      String   @db.Char(36)
+  createdAt      DateTime @default(now()) @db.DateTime(3)
+
+  clinicalNote ClinicalNote      @relation(fields: [clinicalNoteId, patientId], references: [id, patientId], onDelete: Restrict, onUpdate: Cascade)
+  attachment   PrivateAttachment @relation(fields: [attachmentId, patientId], references: [id, patientId], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([clinicalNoteId, attachmentId])
+  @@index([patientId, attachmentId])
+  @@map("clinical_note_attachments")
+}
+
+model OutcomeMeasureAttachment {
+  outcomeMeasureId String   @db.Char(36)
+  attachmentId     String   @db.Char(36)
+  patientId        String   @db.Char(36)
+  createdAt        DateTime @default(now()) @db.DateTime(3)
+
+  outcomeMeasure OutcomeMeasure    @relation(fields: [outcomeMeasureId, patientId], references: [id, patientId], onDelete: Restrict, onUpdate: Cascade)
+  attachment     PrivateAttachment @relation(fields: [attachmentId, patientId], references: [id, patientId], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([outcomeMeasureId, attachmentId])
+  @@index([patientId, attachmentId])
+  @@map("outcome_measure_attachments")
+}
+
+model Notification {
+  id           String           @id @default(uuid()) @db.Char(36)
+  userId       String           @db.Char(36)
+  patientId    String?          @db.Char(36)
+  sourceType   String?          @db.VarChar(64)
+  sourceId     String?          @db.VarChar(64)
+  resourceType String?          @db.VarChar(64)
+  resourceId   String?          @db.VarChar(64)
+  type         NotificationType @default(GENERAL)
+  title        String           @db.VarChar(191)
+  body         String?          @db.Text
+  readAt       DateTime?        @db.DateTime(3)
+  createdAt    DateTime         @default(now()) @db.DateTime(3)
+
+  user    User  @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  patient User? @relation("NotificationPatient", fields: [patientId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@unique([userId, sourceType, sourceId])
+  @@index([patientId, createdAt])
+  @@map("notifications")
+}
+
+// Audit rows retain their actor and patient references. Deactivate accounts;
+// do not hard-delete users referenced by audit history.
+model AuditLog {
+  id               String   @id @default(uuid()) @db.Char(36)
+  actorId          String?  @db.Char(36)
+  subjectPatientId String?  @db.Char(36)
+  action           String   @db.VarChar(100)
+  targetType       String   @db.VarChar(80)
+  targetId         String?  @db.VarChar(36)
+  details          Json?
+  ipAddress        String?  @db.VarChar(45)
+  userAgent        String?  @db.VarChar(512)
+  occurredAt       DateTime @default(now()) @db.DateTime(3)
+
+  actor          User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  subjectPatient User? @relation("AuditPatient", fields: [subjectPatientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([actorId, occurredAt])
+  @@index([subjectPatientId, occurredAt])
+  @@index([targetType, targetId, occurredAt])
+  @@index([action, occurredAt])
+  @@map("audit_logs")
+}
