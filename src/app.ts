@@ -1,5 +1,6 @@
 import cors from 'cors';
 import express from 'express';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { env } from './config/env.js';
@@ -38,18 +39,21 @@ app.use('/api/notifications', notificationsRouter);
 app.use('/api/consultant-dashboard', consultantDashboardRouter);
 app.use('/api/health', healthRouter);
 
-if (env.nodeEnv === 'production') {
+if (env.nodeEnv !== 'production') {
   const clientBuild = path.resolve(currentDir, '../../client/dist');
-  app.use(express.static(clientBuild, { index: false, maxAge: '1d' }));
-  app.get('*', (request, response, next) => {
-    if (request.path.startsWith('/api/')) {
-      response.status(404).json({ error: 'API route not found' });
-      return;
-    }
-    response.sendFile(path.join(clientBuild, 'index.html'), (error) => {
-      if (error) next(error);
+  const clientIndex = path.join(clientBuild, 'index.html');
+  if (existsSync(clientIndex)) {
+    app.use(express.static(clientBuild, { index: false, maxAge: '1d' }));
+    app.get('*', (request, response, next) => {
+      if (request.path.startsWith('/api/')) {
+        response.status(404).json({ error: 'API route not found' });
+        return;
+      }
+      response.sendFile(clientIndex, (error) => {
+        if (error) next(error);
+      });
     });
-  });
+  }
 }
 
 app.use((_request, response) => {
