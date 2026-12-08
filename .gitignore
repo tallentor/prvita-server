@@ -3,7 +3,7 @@ node-compile-cache/
 dist/
 client/dist/
 server/dist/
-.env
+.envcle
 .env.*
 !.env.example
 *.log

@@ -17,6 +17,7 @@ import { clinicalNotesRouter } from './routes/clinical-notes.js';
 import { outcomeMeasuresRouter } from './routes/outcome-measures.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { consultantDashboardRouter } from './routes/consultant-dashboard.js';
+import { patientWorkspaceRouter } from './routes/patient-workspace.js';
 import { logServerError } from './lib/server-error.js';
 
 const app = express();
@@ -37,6 +38,7 @@ app.use('/api/clinical-notes', clinicalNotesRouter);
 app.use('/api/outcome-measures', outcomeMeasuresRouter);
 app.use('/api/notifications', notificationsRouter);
 app.use('/api/consultant-dashboard', consultantDashboardRouter);
+app.use('/api/patient', patientWorkspaceRouter);
 app.use('/api/health', healthRouter);
 
 if (env.nodeEnv !== 'production') {

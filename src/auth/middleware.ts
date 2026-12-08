@@ -35,6 +35,14 @@ export function requirePhysiotherapist(request: Request, response: Response, nex
   next();
 }
 
+export function requirePatient(request: Request, response: Response, next: NextFunction) {
+  if (request.auth?.user.role !== 'PATIENT') {
+    response.status(403).json({ error: 'Patient access required' });
+    return;
+  }
+  next();
+}
+
 export function requireCsrf(request: Request, response: Response, next: NextFunction) {
   const token = request.get('x-csrf-token');
   const cookie = request.headers.cookie?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${CSRF_COOKIE}=`))?.slice(CSRF_COOKIE.length + 1) ?? null;
